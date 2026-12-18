@@ -1,0 +1,47 @@
+name: Build Saved Meals NRO
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "source/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Rust nightly with rust-src
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Install MHGU Forge build command
+        run: cargo install cargo-mhgu-forge --version 1.5.0 --locked
+
+      - name: Build plugin NRO
+        working-directory: source
+        run: cargo forge build --release
+
+      - name: Prepare release artifact
+        run: |
+          test -f source/custom_meals.nro
+          mkdir -p dist
+          cp source/custom_meals.nro dist/saved_meals.nro
+          file dist/saved_meals.nro
+
+      - name: Upload NRO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: saved_meals-nro
+          path: dist/saved_meals.nro
+          if-no-files-found: error
+          retention-days: 14
