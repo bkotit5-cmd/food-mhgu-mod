@@ -11,6 +11,11 @@ const SAUCE_ROW_COUNT: usize = 8;
 const SAUCE_FIRST_ROW: u32 = 8;
 const _: () = assert!(MAX_PRESETS <= SAUCE_LIST_CAPACITY);
 
+// MHGU 1.4.0 character Food Skill slots (same layout used by the MHGU overlay).
+const FOOD_SKILL_POINTER_FROM_TEXT: u32 = 0x01896C20;
+const FOOD_SKILLS_FROM_CHARACTER: u32 = 0x29;
+const MAX_FOOD_SKILL_ID: u8 = 0x41;
+
 #[derive(Clone, Copy)]
 struct NativePreset {
     meal: u8,
@@ -220,6 +225,70 @@ fn patch_preset(session: &mut Session, preset: NativePreset) {
         }
     }
     session.patch = Some((address, old));
+}
+
+// Resolve the exact three skill IDs selected by a Saved Meals preset.
+// Daily Random and Wine Daily Random placeholders are replaced by the saved choices.
+fn preset_food_skills(preset: NativePreset) -> Option<[u8; 3]> {
+    let combo = COMBOS.get(preset.combo as usize)?;
+    let mut skills = [0; 3];
+    for (index, &slot) in combo.slots.iter().enumerate() {
+        let skill = if slot == 0x42 || slot == 0x43 {
+            preset.skills[index]
+        } else if slot <= u32::from(MAX_FOOD_SKILL_ID) {
+            slot as u8
+        } else {
+            return None;
+        };
+        if skill > MAX_FOOD_SKILL_ID {
+            return None;
+        }
+        skills[index] = skill;
+    }
+    Some(skills)
+}
+
+// For ordinary canteen orders, the game resolves the random placeholders in
+// the selected kitchen combo while finishing the meal. Only write real skill
+// IDs; never copy the 0x42/0x43 random-slot markers into the character data.
+fn kitchen_food_skills(kitchen: u32, combo: i32) -> Option<[u8; 3]> {
+    if kitchen == 0 || combo < 0 || combo as usize >= super::COMBO_COUNT {
+        return None;
+    }
+    let first = 0x24 + 3 * combo as u32;
+    let skills = [
+        read8(kitchen, first),
+        read8(kitchen, first + 1),
+        read8(kitchen, first + 2),
+    ];
+    if skills.iter().any(|&skill| skill > MAX_FOOD_SKILL_ID) {
+        return None;
+    }
+    Some(skills)
+}
+
+// Write the completed meal's three Food Skills into the character's active
+// Food Skill slots. This bypasses the normal activation-probability roll while
+// leaving meal effects, vouchers, and quest-duration handling untouched.
+fn apply_food_skills(skills: [u8; 3]) -> bool {
+    if skills.iter().any(|&skill| skill > MAX_FOOD_SKILL_ID) {
+        return false;
+    }
+    let text = forge::mem::text_addr();
+    if text == 0 {
+        return false;
+    }
+    let character = read32(text, FOOD_SKILL_POINTER_FROM_TEXT);
+    if character == 0 {
+        return false;
+    }
+    let Some(target) = character.checked_add(FOOD_SKILLS_FROM_CHARACTER) else {
+        return false;
+    };
+    for (index, skill) in skills.into_iter().enumerate() {
+        write8(target, index as u32, skill);
+    }
+    true
 }
 
 fn rebuild_dish_list(menu: u32, filter: u8) {
@@ -530,8 +599,22 @@ fn draw_list_rows(gui: u32) {
 
 #[forge::hook(offset = 0x1a5d5c)]
 fn finish_meal(kitchen: u32, dish: i32, combo: i32, context: u32) {
+    let session = unsafe { &mut *core::ptr::addr_of_mut!(SESSION) };
+    let saved_preset = session.patch.map(|_| session.order);
+
+    // Let the game finish the meal first so its normal random-skill selection
+    // is resolved. Then overwrite only the active skill slots with all three
+    // selected IDs, guaranteeing that every selected Food Skill is active.
     original!(kitchen, dish, combo, context);
-    restore_patch(unsafe { &mut *core::ptr::addr_of_mut!(SESSION) });
+
+    let skills = saved_preset
+        .and_then(preset_food_skills)
+        .or_else(|| kitchen_food_skills(kitchen, combo));
+    if let Some(skills) = skills {
+        let _ = apply_food_skills(skills);
+    }
+
+    restore_patch(session);
 }
 
 #[forge::hook(offset = 0x734d74)]

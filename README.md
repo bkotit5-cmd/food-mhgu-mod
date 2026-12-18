@@ -31,9 +31,15 @@ SavedMeals/romfs/nativeNX/plugins/saved_meals.nro
 
 Then install the `SavedMeals` folder in the MHGU Recomp mods directory.
 
-## Food Skill activation
+## Always Active Food Skills
 
-This repository contains the English localization of the original Saved Meals plugin. It does **not** force Food Skills to activate, change their activation chances, alter meal effects, or modify Voucher behavior. Food Skills continue to follow the game's original rules.
+After the game's normal meal-completion routine, the plugin writes all three resolved Food Skill IDs into the hunter's active Food Skill slots. This makes every selected Food Skill active on each completed meal, without requiring a Gourmet Voucher.
+
+- Works with the exact fixed and random Food Skills selected for a Saved Meals preset, including **Daily Random** and **Wine Daily Random**.
+- For ordinary canteen orders, it uses the resolved skill IDs in the selected kitchen combo.
+- Does not add unselected skills, change meal effects, alter quest-duration behavior, or modify the game's Voucher handling.
+
+The direct character-slot layout is based on the MHGU 1.4.0 profile used by the [MHGU overlay](https://github.com/jinghaihan/mhgu-overlay). The hook and pointer are version-specific; other game/Recomp builds need compatibility verification.
 
 ## Compatibility
 
