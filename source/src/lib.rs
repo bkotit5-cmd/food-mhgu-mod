@@ -217,17 +217,43 @@ fn meal_label(index: usize) -> alloc::string::String {
         ("Stamina", record[0x0A]),
     ];
     let mut label = alloc::string::String::from(MEAL_NAMES[index]);
-    let mut separator = "（";
+    let mut separator = " (";
     for (name, value) in effects {
         if value > 0 {
             let _ = write!(label, "{separator}{name}+{value}");
-            separator = "，";
+            separator = ", ";
         }
     }
-    if separator == "，" {
-        label.push('）');
+    if separator == ", " {
+        label.push(')');
     }
     label
+}
+
+// Display each sauce/taste option by the Food Skills it provides.
+// Random slots stay clearly marked until the user chooses a skill from the pool.
+fn combo_skill_label(index: usize) -> String {
+    let Some(combo) = COMBOS.get(index) else {
+        return String::from("Unknown Food Skill");
+    };
+    let mut label = String::new();
+    for slot in combo.slots {
+        let name = match slot {
+            0 => continue,
+            0x42 => "Daily Random Skill",
+            0x43 => "Wine Random Skill",
+            fixed => SKILL_NAMES.get(fixed as usize).copied().unwrap_or("Unknown Skill"),
+        };
+        if !label.is_empty() {
+            label.push_str(" + ");
+        }
+        label.push_str(name);
+    }
+    if label.is_empty() {
+        String::from("No Food Skills")
+    } else {
+        label
+    }
 }
 
 unsafe fn build_name_tables() {
@@ -244,7 +270,7 @@ unsafe fn build_name_tables() {
     if COMBO_CS[0].is_null() {
         for i in 0..COMBO_COUNT {
             let c = &COMBOS[i];
-            COMBO_CS[i] = leak_cstr(alloc::format!("{} {}", c.sauce_name, c.taste_name));
+            COMBO_CS[i] = leak_cstr(combo_skill_label(i));
         }
     }
     if POOL_DAILY_CS[0].is_null() {
@@ -411,7 +437,7 @@ unsafe fn render_editor(editor: &mut Editor) {
     }
     let mut selection = indices.iter().position(|&id| id == draft.combo)
         .map_or(UNSELECTED, |index| index as u8);
-    combo_select(c"Sauce / Taste", &mut selection, &labels[..count]);
+    combo_select(c"Food Skills", &mut selection, &labels[..count]);
     let Some(&combo) = indices.get(selection as usize) else {
         return;
     };
@@ -559,11 +585,11 @@ unsafe fn render_saved_presets(config: &mut Config, editor: &mut Editor) {
         let custom = preset_name(config, index);
         let custom = if custom.is_empty() { *meal } else { custom.as_str() };
         // ImGui treats a pair of ASCII number signs in a label as the ID delimiter.
-        let custom_visible = custom.replace('#', "＃");
+        let custom_visible = custom.replace('#', "-");
         let mut details = String::from(*meal);
         if let Some(combo) = COMBOS.get(preset.combo as usize) {
             use core::fmt::Write;
-            let _ = write!(details, " · {} {}", combo.sauce_name, combo.taste_name);
+            
             for (&slot, choice) in combo.slots.iter().zip(preset.skills) {
                 let skill = match slot {
                     0 => None,
@@ -572,7 +598,7 @@ unsafe fn render_saved_presets(config: &mut Config, editor: &mut Editor) {
                     fixed => Some(fixed),
                 };
                 if let Some(name) = skill.and_then(|id| SKILL_NAMES.get(id as usize)) {
-                    let _ = write!(details, " · {name}");
+                    let _ = write!(details, " | {name}");
                 }
             }
         }
